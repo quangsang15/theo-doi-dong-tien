@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sổ thu chi</string>
+    <string name="inbox_title">Sổ thu chi</string>
+    <string name="empty_inbox">Chưa có giao dịch nào</string>
+    <string name="empty_history">Chưa có giao dịch nào</string>
+    <string name="direction_in">Thu</string>
+    <string name="direction_out">Chi</string>
+    <string name="source_vcb">Vietcombank</string>
+    <string name="source_bidv">BIDV</string>
+    <string name="source_zalopay">ZaloPay</string>
+    <string name="amount_with_unit">%1$s đ</string>
+    <string name="balance_with_unit">Số dư: %1$s đ</string>
+    <string name="listener_enabled">Quyền thông báo: Đã bật</string>
+    <string name="listener_disabled">Quyền thông báo: Chưa bật</string>
+
+    <string name="tab_inbox">Hộp thư</string>
+    <string name="tab_balance">Số dư</string>
+    <string name="tab_history">Lịch sử</string>
+    <string name="tab_debt">Nợ</string>
+    <string name="tab_backup">Sao lưu</string>
+
+    <string name="note_label">Ghi chú (một câu)</string>
+    <string name="note_quick_pick_title">Ghi chú nhanh</string>
+    <string name="note_error_too_long">Ghi chú tối đa 120 ký tự</string>
+    <string name="note_error_invalid">Ghi chú không hợp lệ</string>
+    <string name="action_confirm">Xác nhận</string>
+    <string name="action_skip">Bỏ qua</string>
+    <string name="action_edit">Sửa</string>
+    <string name="action_delete">Xóa</string>
+    <string name="action_restore">Khôi phục</string>
+    <string name="action_undo">Hoàn tác</string>
+    <string name="action_continue">Tiếp tục</string>
+    <string name="action_import_replace">Nhập và thay thế</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_cancel">Hủy</string>
+    <string name="action_add_manual">Nhập tay</string>
+    <string name="action_add_transaction">Thêm giao dịch</string>
+    <string name="action_failed">Không thực hiện được, vui lòng thử lại</string>
+
+    <string name="opening_balance_with_unit">Số dư mở đầu: %1$s đ</string>
+    <string name="derived_balance_with_unit">Số dư tính: %1$s đ</string>
+    <string name="reported_balance_label">Số dư nguồn báo gần nhất: %1$s đ</string>
+    <string name="reported_balance_none">Số dư nguồn báo gần nhất: Chưa có</string>
+    <string name="opening_balance_dialog_title">Sửa số dư mở đầu</string>
+    <string name="opening_balance_input_label">Số dư mở đầu (VND)</string>
+    <string name="opening_balance_error_invalid">Số dư mở đầu phải là số VND không âm</string>
+
+    <string name="note_with_value">Ghi chú: %1$s</string>
+    <string name="undo_available">Đã thay đổi</string>
+
+    <string name="skipped_section_title">Đã bỏ qua</string>
+
+    <string name="category_food">Ăn uống</string>
+    <string name="category_transport">Đi lại</string>
+    <string name="category_shopping">Mua sắm</string>
+    <string name="category_bill">Hóa đơn</string>
+    <string name="category_salary">Lương</string>
+    <string name="category_other">Khác</string>
+
+    <string name="field_direction">Thu/Chi</string>
+    <string name="field_account">Tài khoản</string>
+    <string name="field_category">Danh mục</string>
+    <string name="field_amount">Số tiền (VND)</string>
+    <string name="field_time">Thời gian (dd/MM/yyyy HH:mm)</string>
+
+    <string name="error_direction_required">Chọn Thu hoặc Chi</string>
+    <string name="error_account_required">Chọn tài khoản</string>
+    <string name="error_category_required">Chọn danh mục</string>
+    <string name="error_amount_invalid">Số tiền phải là số VND lớn hơn 0</string>
+    <string name="error_time_invalid">Thời gian phải đúng định dạng dd/MM/yyyy HH:mm</string>
+
+    <string name="manual_entry_dialog_title">Nhập tay giao dịch</string>
+    <string name="edit_ledger_dialog_title">Sửa giao dịch</string>
+    <string name="edit_draft_dialog_title">Sửa bản nháp</string>
+
+    <string name="delete_ledger_dialog_title">Xóa giao dịch?</string>
+    <string name="delete_ledger_dialog_message">Xóa giao dịch %1$s? Số dư tính sẽ thay đổi.</string>
+    <string name="delete_draft_dialog_title">Xóa bản nháp?</string>
+    <string name="delete_draft_dialog_message">Xóa bản nháp %1$s? Bạn có thể hoàn tác ngay sau đó.</string>
+
+    <string name="msg_manual_saved">Đã lưu giao dịch</string>
+    <string name="msg_ledger_updated">Đã cập nhật giao dịch</string>
+    <string name="msg_ledger_deleted">Đã xóa giao dịch</string>
+    <string name="msg_draft_updated">Đã cập nhật bản nháp</string>
+    <string name="msg_draft_deleted">Đã xóa bản nháp</string>
+    <string name="msg_draft_skipped">Đã bỏ qua</string>
+    <string name="msg_draft_restored">Đã khôi phục vào hộp thư</string>
+    <string name="msg_undo_done">Đã hoàn tác</string>
+
+    <string name="backup_export_button">Xuất JSON</string>
+    <string name="backup_import_button">Nhập JSON</string>
+    <string name="backup_privacy_note">Tệp xuất là JSON văn bản thường, không mã hóa, không tải lên đám mây. Hãy giữ tệp an toàn.</string>
+    <string name="export_warning_title">Cảnh báo xuất dữ liệu</string>
+    <string name="export_warning_message">Tệp JSON này không mã hóa và chứa toàn bộ lịch sử tài chính: số dư, giao dịch, ghi chú, danh mục, người, khoản nợ và chuyển nội bộ. Bất kỳ ai có tệp đều đọc được. Hãy giữ tệp ở nơi an toàn. Tiếp tục xuất?</string>
+    <string name="snapshots_title">Bản sao lưu tự động trước khi nhập</string>
+    <string name="snapshots_empty">Chưa có bản sao lưu tự động</string>
+    <string name="snapshot_row_time">Thời điểm: %1$s</string>
+
+    <string name="import_preview_title">Xem trước nhập dữ liệu</string>
+    <string name="import_preview_source_file">Nguồn: tệp JSON đã chọn</string>
+    <string name="import_preview_source_snapshot">Nguồn: bản sao lưu tự động %1$s</string>
+    <string name="import_preview_format">Định dạng: %1$s, phiên bản %2$d</string>
+    <string name="import_preview_backup">Tệp sao lưu: %1$d tài khoản, %2$d người, %3$d bản nháp (chờ %4$d / đã xác nhận %5$d / đã bỏ qua %6$d), %7$d giao dịch.</string>
+    <string name="import_preview_local">Dữ liệu hiện tại: %1$d người, %2$d bản nháp (chờ %3$d / đã xác nhận %4$d / đã bỏ qua %5$d), %6$d giao dịch.</string>
+    <string name="import_preview_warning">Nhập sẽ THAY THẾ toàn bộ dữ liệu hiện tại bằng nội dung tệp. Trước khi ghi, ứng dụng tự lưu một bản sao lưu riêng tư để khôi phục. Mọi lỗi sẽ hủy toàn bộ, dữ liệu hiện tại giữ nguyên.</string>
+    <string name="backup_counts_local_unavailable">Không đọc được số liệu hiện tại</string>
+
+    <string name="msg_export_ok">Đã xuất tệp JSON</string>
+    <string name="msg_export_failed">Không xuất được tệp JSON</string>
+    <string name="msg_import_ok">Đã nhập và thay thế dữ liệu</string>
+    <string name="msg_import_failed">Không nhập được dữ liệu, dữ liệu hiện tại được giữ nguyên</string>
+    <string name="msg_import_invalid">Tệp JSON không hợp lệ hoặc không được hỗ trợ</string>
+    <string name="msg_import_too_large">Tệp JSON quá lớn (tối đa 10 MB)</string>
+
+    <string name="kind_income">Thu</string>
+    <string name="kind_expense">Chi</string>
+    <string name="kind_transfer">Chuyển nội bộ</string>
+    <string name="kind_transfer_fee">Phí chuyển khoản</string>
+    <string name="kind_debt_lending">Cho vay</string>
+    <string name="kind_debt_borrowing">Đi vay</string>
+    <string name="kind_debt_collect">Thu hồi</string>
+    <string name="kind_debt_repay">Trả nợ</string>
+
+    <string name="action_transfer">Chuyển nội bộ</string>
+    <string name="action_debt_lending">Cho vay</string>
+    <string name="action_debt_borrowing">Đi vay</string>
+    <string name="action_debt_collect">Thu hồi</string>
+    <string name="action_debt_repay">Trả nợ</string>
+    <string name="debt_dialog_title_lending">Cho vay</string>
+    <string name="debt_dialog_title_borrowing">Đi vay</string>
+    <string name="debt_dialog_title_collect">Thu hồi</string>
+    <string name="debt_dialog_title_repay">Trả nợ</string>
+    <string name="transfer_dialog_title">Chuyển nội bộ</string>
+    <string name="empty_debt">Chưa có người nào</string>
+    <string name="debt_receivable_with_unit">Phải thu (người ta nợ mình): %1$s đ</string>
+    <string name="debt_payable_with_unit">Phải trả (mình nợ người ta): %1$s đ</string>
+    <string name="debt_person_remaining">Còn lại của %1$s: phải thu %2$s đ · phải trả %3$s đ</string>
+    <string name="debt_no_eligible_person">Chưa có người phù hợp còn số dư cho thao tác này</string>
+    <string name="field_person">Người</string>
+    <string name="field_new_person">Người mới</string>
+    <string name="field_from_account">Từ tài khoản</string>
+    <string name="field_to_account">Đến tài khoản</string>
+    <string name="field_fee">Phí chuyển (VND, để trống nếu không có)</string>
+    <string name="person_with_value">Người: %1$s</string>
+    <string name="error_person_required">Chọn người hoặc nhập tên người mới</string>
+    <string name="error_person_invalid">Tên người không hợp lệ (không rỗng, tối đa 80 ký tự)</string>
+    <string name="error_person_ambiguous">Chỉ chọn người có sẵn hoặc nhập tên người mới</string>
+    <string name="error_new_person_not_allowed">Thu hồi/Trả nợ chỉ chọn người có sẵn</string>
+    <string name="error_debt_exceeds_receivable">Số tiền vượt số còn phải thu (còn %1$s đ)</string>
+    <string name="error_debt_exceeds_payable">Số tiền vượt số còn phải trả (còn %1$s đ)</string>
+    <string name="error_same_account">Tài khoản nguồn và đích phải khác nhau</string>
+    <string name="error_fee_invalid">Phí chuyển phải là số VND không âm</string>
+    <string name="msg_debt_saved">Đã lưu giao dịch nợ</string>
+    <string name="msg_transfer_saved">Đã ghi chuyển nội bộ</string>
+    <string name="msg_debt_exceeds_receivable">Số tiền vượt số còn phải thu</string>
+    <string name="msg_debt_exceeds_payable">Số tiền vượt số còn phải trả</string>
+    <string name="msg_debt_delete_dependent">Không thể xóa: còn khoản thu/trả phụ thuộc</string>
+    <string name="delete_debt_dialog_title">Xóa giao dịch nợ?</string>
+    <string name="delete_debt_dialog_message">Xóa giao dịch nợ %1$s? Số dư và số còn lại sẽ thay đổi.</string>
+    <string name="delete_transfer_dialog_title">Xóa chuyển nội bộ?</string>
+    <string name="delete_transfer_dialog_message">Xóa chuyển nội bộ %1$s? Cả hai chân chuyển và phí (nếu có) sẽ bị xóa.</string>
+
+    <string-array name="note_quick_picks">
+        <item>Ăn uống</item>
+        <item>Đi lại</item>
+        <item>Mua sắm</item>
+        <item>Hóa đơn</item>
+        <item>Lương</item>
+        <item>Khác</item>
+    </string-array>
+</resources>

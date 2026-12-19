@@ -1,0 +1,32 @@
+# Build outputs and local tooling state
+build/
+app/build/
+.gradle/
+.kotlin/
+local.properties
+
+# IDE
+.idea/
+*.iml
+captures/
+
+# Build artifacts
+*.apk
+*.aab
+
+# Signing secrets
+*.jks
+*.keystore
+keystore.properties
+
+# Environment files
+.env*
+
+# Background documents remain untracked/ignored (FD-05/FD-06)
+.opencode/
+AGENTS.md
+STATE.md
+docs/
+idea/
+plans/
+roadmap.md
