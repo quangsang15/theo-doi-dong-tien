@@ -9,6 +9,8 @@ class BackupV2Test {
 
     private val key1 = "a".repeat(64)
     private val key2 = "b".repeat(64)
+    private val key3 = "c".repeat(64)
+    private val key4 = "d".repeat(64)
 
     private fun accountsJson(): String =
         """[{"sourceKey":"VCB","openingBalanceVnd":0},{"sourceKey":"BIDV","openingBalanceVnd":0},{"sourceKey":"ZALOPAY","openingBalanceVnd":0}]"""
@@ -41,8 +43,10 @@ class BackupV2Test {
         id: String = "1",
         status: String = "\"DRAFT\"",
         dedupe: String = "\"$key1\"",
+        amount: String = "1000",
+        direction: String = "\"IN\"",
     ): String =
-        """{"id":$id,"source":"VCB","amountVnd":1000,"direction":"IN","occurredAtEpochMs":1000,"balanceVnd":null,"dedupeKey":$dedupe,"note":null,"status":$status}"""
+        """{"id":$id,"source":"VCB","amountVnd":$amount,"direction":$direction,"occurredAtEpochMs":1000,"balanceVnd":null,"dedupeKey":$dedupe,"note":null,"status":$status}"""
 
     private fun ledgerJson(
         id: String = "10",
@@ -258,7 +262,6 @@ class BackupV2Test {
             "DEBT_LENDING unknown person" to ledgerJson(direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "99"),
             "DEBT_LENDING with transferId" to ledgerJson(direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "1", transferId = "10"),
             "DEBT_LENDING with category" to ledgerJson(direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "1", category = "\"FOOD\""),
-            "DEBT_LENDING with draftId" to ledgerJson(direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "1", draftId = "1"),
             "INCOME with personId" to ledgerJson(direction = "\"IN\"", kind = "\"INCOME\"", personId = "1"),
             "EXPENSE with personId" to ledgerJson(direction = "\"OUT\"", kind = "\"EXPENSE\"", personId = "1"),
             "EXPENSE fee with personId" to ledgerJson(direction = "\"OUT\"", kind = "\"EXPENSE\"", personId = "1", transferId = "10"),
@@ -371,7 +374,7 @@ class BackupV2Test {
     }
 
     @Test
-    fun draftCrossReferencesStillApplyInV2AndD3RowsCannotLinkDrafts() {
+    fun draftCrossReferencesStillApplyInV2() {
         val confirmed = draftJson(id = "1", status = "\"CONFIRMED\"", dedupe = "\"$key1\"")
         assertInvalid(
             "confirmed draft without ledger",
@@ -390,13 +393,119 @@ class BackupV2Test {
         )
         assertEquals(1, success(ok).data.ledgerEntries.size)
         assertInvalid(
-            "D3 debt row with draftId",
+            "debt row with draftId linked to DRAFT draft",
             v2Doc(
                 persons = "[${personJson()}]",
-                drafts = "[$confirmed]",
+                drafts = "[${draftJson(id = "1", status = "\"DRAFT\"", dedupe = "\"$key1\"")}]",
+                ledger = "[${ledgerJson(id = "11", direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "1", draftId = "1")}]",
+            ),
+        )
+    }
+
+    @Test
+    fun draftLinkedDebtRowsRoundTripForAllFourKinds() {
+        val persons = "[${personJson(id = "1", name = "\"Nguyễn Văn A\"")}]"
+        val drafts = "[" +
+            draftJson(id = "1", status = "\"CONFIRMED\"", dedupe = "\"$key1\"", amount = "500000", direction = "\"OUT\"") + "," +
+            draftJson(id = "2", status = "\"CONFIRMED\"", dedupe = "\"$key2\"", amount = "200000", direction = "\"IN\"") + "," +
+            draftJson(id = "3", status = "\"CONFIRMED\"", dedupe = "\"$key3\"", amount = "300000", direction = "\"IN\"") + "," +
+            draftJson(id = "4", status = "\"CONFIRMED\"", dedupe = "\"$key4\"", amount = "100000", direction = "\"OUT\"") +
+            "]"
+        val ledger = "[" +
+            ledgerJson(id = "10", amount = "500000", direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "1", draftId = "1") + "," +
+            ledgerJson(id = "11", amount = "200000", direction = "\"IN\"", kind = "\"DEBT_COLLECT\"", personId = "1", draftId = "2") + "," +
+            ledgerJson(id = "12", amount = "300000", direction = "\"IN\"", kind = "\"DEBT_BORROWING\"", personId = "1", draftId = "3") + "," +
+            ledgerJson(id = "13", amount = "100000", direction = "\"OUT\"", kind = "\"DEBT_REPAY\"", personId = "1", draftId = "4") +
+            "]"
+        val json = v2Doc(persons = persons, drafts = drafts, ledger = ledger)
+        val validated = success(json)
+        assertEquals(4, validated.data.drafts.size)
+        assertEquals(4, validated.data.ledgerEntries.size)
+        assertEquals(listOf(1L, 2L, 3L, 4L), validated.data.ledgerEntries.map { it.draftId })
+        assertEquals(4, validated.counts.draftsConfirmed)
+        assertEquals(2L, validated.sourceVersion)
+        val encoded = String(BackupCodec.encode(validated.document), Charsets.UTF_8)
+        assertEquals(validated.data, success(encoded).data)
+    }
+
+    @Test
+    fun draftLinkedDebtRowsStillEnforceDraftStateShapeAndRemaining() {
+        val persons = "[${personJson(id = "1", name = "\"Nguyễn Văn A\"")}]"
+        val draftDraft = draftJson(id = "1", status = "\"DRAFT\"", dedupe = "\"$key1\"")
+        val draftSkipped = draftJson(id = "1", status = "\"SKIPPED\"", dedupe = "\"$key1\"")
+        val draftConfirmed = draftJson(id = "1", status = "\"CONFIRMED\"", dedupe = "\"$key1\"")
+        val debtLinked = ledgerJson(
+            id = "10",
+            direction = "\"OUT\"",
+            kind = "\"DEBT_LENDING\"",
+            personId = "1",
+            draftId = "1",
+        )
+
+        assertInvalid("linked to DRAFT draft", v2Doc(persons = persons, drafts = "[$draftDraft]", ledger = "[$debtLinked]"))
+        assertInvalid("linked to SKIPPED draft", v2Doc(persons = persons, drafts = "[$draftSkipped]", ledger = "[$debtLinked]"))
+        assertInvalid("linked to missing draft", v2Doc(persons = persons, drafts = "[]", ledger = "[$debtLinked]"))
+        assertInvalid(
+            "confirmed draft with two ledgers",
+            v2Doc(
+                persons = persons,
+                drafts = "[$draftConfirmed]",
                 ledger = "[" +
                     ledgerJson(id = "10", direction = "\"IN\"", kind = "\"INCOME\"", draftId = "1") + "," +
                     ledgerJson(id = "11", direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "1", draftId = "1") +
+                    "]",
+            ),
+        )
+        assertInvalid(
+            "debt with category and draftId",
+            v2Doc(
+                persons = persons,
+                drafts = "[$draftConfirmed]",
+                ledger = "[" +
+                    ledgerJson(
+                        id = "10",
+                        direction = "\"OUT\"",
+                        kind = "\"DEBT_LENDING\"",
+                        personId = "1",
+                        category = "\"FOOD\"",
+                        draftId = "1",
+                    ) +
+                    "]",
+            ),
+        )
+        assertInvalid(
+            "transfer with draftId under confirmed draft",
+            v2Doc(
+                persons = "[]",
+                drafts = "[$draftConfirmed]",
+                ledger = "[" +
+                    ledgerJson(id = "10", direction = "\"OUT\"", kind = "\"TRANSFER\"", transferId = "10", draftId = "1") + "," +
+                    ledgerJson(id = "11", account = "\"BIDV\"", direction = "\"IN\"", kind = "\"TRANSFER\"", transferId = "10") +
+                    "]",
+            ),
+        )
+        assertInvalid(
+            "fee with draftId under confirmed draft",
+            v2Doc(
+                persons = "[]",
+                drafts = "[$draftConfirmed]",
+                ledger = "[" +
+                    ledgerJson(id = "10", direction = "\"OUT\"", kind = "\"TRANSFER\"", transferId = "10") + "," +
+                    ledgerJson(id = "11", account = "\"BIDV\"", direction = "\"IN\"", kind = "\"TRANSFER\"", transferId = "10") + "," +
+                    ledgerJson(id = "12", amount = "2000", direction = "\"OUT\"", kind = "\"EXPENSE\"", transferId = "10", draftId = "1") +
+                    "]",
+            ),
+        )
+        val confirmed1 = draftJson(id = "1", status = "\"CONFIRMED\"", dedupe = "\"$key1\"", amount = "500")
+        val confirmed2 = draftJson(id = "2", status = "\"CONFIRMED\"", dedupe = "\"$key2\"", amount = "501")
+        assertInvalid(
+            "draft-linked collect exceeds lending",
+            v2Doc(
+                persons = persons,
+                drafts = "[$confirmed1,$confirmed2]",
+                ledger = "[" +
+                    ledgerJson(id = "10", amount = "500", direction = "\"OUT\"", kind = "\"DEBT_LENDING\"", personId = "1", draftId = "1") + "," +
+                    ledgerJson(id = "11", amount = "501", direction = "\"IN\"", kind = "\"DEBT_COLLECT\"", personId = "1", draftId = "2") +
                     "]",
             ),
         )

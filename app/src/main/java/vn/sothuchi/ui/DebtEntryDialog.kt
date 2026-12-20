@@ -34,12 +34,17 @@ import vn.sothuchi.domain.DateTimeInput
 import vn.sothuchi.domain.DebtInputError
 import vn.sothuchi.domain.DebtInputValidation
 import vn.sothuchi.domain.DebtInputValidator
+import vn.sothuchi.domain.DebtProjection
 import vn.sothuchi.domain.LedgerKind
 import vn.sothuchi.domain.Money
 import vn.sothuchi.domain.NoteNormalization
 import vn.sothuchi.domain.NoteNormalizer
 import vn.sothuchi.domain.PersonDebt
+import vn.sothuchi.domain.PersonInputError
+import vn.sothuchi.domain.PersonInputResolution
+import vn.sothuchi.domain.PersonInputResolver
 import vn.sothuchi.domain.TransactionSource
+import vn.sothuchi.domain.allowsNewPerson
 
 @Composable
 fun DebtEntryDialog(
@@ -59,23 +64,20 @@ fun DebtEntryDialog(
 ) {
     val zoneId = remember { ZoneId.systemDefault() }
     var sourceKey by rememberSaveable(kind.name) { mutableStateOf(TransactionSource.VCB.storageKey) }
-    var selectedPersonId by rememberSaveable(kind.name) { mutableStateOf(0L) }
-    var newPersonText by rememberSaveable(kind.name) { mutableStateOf("") }
+    var personText by rememberSaveable(kind.name) { mutableStateOf("") }
     var amountText by rememberSaveable(kind.name) { mutableStateOf("") }
     var noteText by rememberSaveable(kind.name) { mutableStateOf("") }
     var timeText by rememberSaveable(kind.name) {
         mutableStateOf(DateTimeInput.format(System.currentTimeMillis(), zoneId))
     }
 
-    val allowsNewPerson = kind == LedgerKind.DEBT_LENDING || kind == LedgerKind.DEBT_BORROWING
-    val eligiblePersons = when (kind) {
-        LedgerKind.DEBT_COLLECT -> debts.filter { it.receivableVnd > 0L }
-        LedgerKind.DEBT_REPAY -> debts.filter { it.payableVnd > 0L }
-        else -> debts
-    }
-    val selectedPerson = debts.firstOrNull { it.personId == selectedPersonId }
+    val allowsNewPerson = kind.allowsNewPerson()
+    val eligiblePersons = remember(kind, debts) { PersonInputResolver.eligibleForKind(kind, debts) }
+    val suggestions = PersonInputResolver.suggestions(kind, personText, debts)
+    val resolution = PersonInputResolver.resolve(personText, debts, allowsNewPerson)
+    val existingPersonId = (resolution as? PersonInputResolution.Existing)?.person?.personId
+    val newPersonName = (resolution as? PersonInputResolution.New)?.normalizedName
     val source = TransactionSource.fromStorageKey(sourceKey)
-    val existingPersonId = selectedPersonId.takeIf { it > 0L }
     val validation = DebtInputValidator.validate(
         kind = kind,
         source = source,
@@ -84,18 +86,27 @@ fun DebtEntryDialog(
         rawTime = timeText,
         zoneId = zoneId,
         existingPersonId = existingPersonId,
-        rawNewPersonName = newPersonText,
+        rawNewPersonName = newPersonName,
     )
-    val error = (validation as? DebtInputValidation.Invalid)?.error
-    val noteNormalization = NoteNormalizer.normalize(noteText)
+    val validationError = (validation as? DebtInputValidation.Invalid)?.error
+    val fieldError = validationError?.takeUnless { it.isPersonInputError() }
     val validEntry = (validation as? DebtInputValidation.Valid)?.entry
-    val remainingVnd: Long? = when (kind) {
-        LedgerKind.DEBT_COLLECT -> selectedPerson?.receivableVnd
-        LedgerKind.DEBT_REPAY -> selectedPerson?.payableVnd
+    val noteNormalization = NoteNormalizer.normalize(noteText)
+    val selectedPerson = (resolution as? PersonInputResolution.Existing)?.person
+    val remainingVnd: Long? = when {
+        selectedPerson == null -> null
+        kind == LedgerKind.DEBT_COLLECT -> selectedPerson.receivableVnd
+        kind == LedgerKind.DEBT_REPAY -> selectedPerson.payableVnd
         else -> null
     }
-    val exceedsRemaining = validEntry != null && remainingVnd != null && validEntry.amountVnd > remainingVnd
+    val exceedsRemaining = validEntry != null && selectedPerson != null &&
+        DebtProjection.exceeds(kind, selectedPerson, validEntry.amountVnd)
     val remainingText = remainingVnd?.let { Money.formatVnd(it) }
+    val projectedRemaining: Long? = if (validEntry != null && selectedPerson != null && !exceedsRemaining) {
+        DebtProjection.remainingAfter(kind, selectedPerson, validEntry.amountVnd)
+    } else {
+        null
+    }
     val quickPicks = stringArrayResource(R.array.note_quick_picks)
 
     AlertDialog(
@@ -103,69 +114,80 @@ fun DebtEntryDialog(
         title = { Text(stringResource(kind.actionLabelRes())) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    text = stringResource(R.string.field_person),
-                    style = MaterialTheme.typography.labelMedium,
+                OutlinedTextField(
+                    value = personText,
+                    onValueChange = { personText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    singleLine = true,
+                    isError = resolution is PersonInputResolution.Invalid &&
+                        resolution.error != PersonInputError.MISSING,
+                    label = { Text(stringResource(R.string.field_person)) },
                 )
                 if (eligiblePersons.isEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.debt_no_eligible_person),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
+                } else if (suggestions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        eligiblePersons.forEach { person ->
-                            FilterChip(
-                                selected = selectedPersonId == person.personId,
-                                onClick = {
-                                    selectedPersonId = person.personId
-                                    newPersonText = ""
-                                },
+                        suggestions.forEach { person ->
+                            SuggestionChip(
+                                onClick = { personText = person.name },
                                 enabled = !busy,
                                 label = { Text(person.name) },
                             )
                         }
                     }
                 }
-                if (allowsNewPerson) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = newPersonText,
-                        onValueChange = {
-                            newPersonText = it
-                            if (it.isNotBlank()) selectedPersonId = 0L
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.field_new_person)) },
-                    )
-                }
-                if (error == DebtInputError.MISSING_PERSON) {
-                    FieldError(stringResource(R.string.error_person_required))
-                } else if (error == DebtInputError.INVALID_PERSON_NAME) {
-                    FieldError(stringResource(R.string.error_person_invalid))
-                } else if (error == DebtInputError.NEW_PERSON_NOT_ALLOWED) {
-                    FieldError(stringResource(R.string.error_new_person_not_allowed))
-                } else if (error == DebtInputError.AMBIGUOUS_PERSON) {
-                    FieldError(stringResource(R.string.error_person_ambiguous))
-                }
-                if (selectedPerson != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.debt_person_remaining,
-                            selectedPerson.name,
-                            Money.formatVnd(selectedPerson.receivableVnd),
-                            Money.formatVnd(selectedPerson.payableVnd),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                when (resolution) {
+                    is PersonInputResolution.Existing -> {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.debt_person_remaining,
+                                resolution.person.name,
+                                Money.formatVnd(resolution.person.receivableVnd),
+                                Money.formatVnd(resolution.person.payableVnd),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!exceedsRemaining && projectedRemaining != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.debt_remaining_after,
+                                    Money.formatVnd(projectedRemaining),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    is PersonInputResolution.New -> {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.person_new_hint_save),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    is PersonInputResolution.Invalid -> {
+                        val messageRes = when (resolution.error) {
+                            PersonInputError.MISSING -> R.string.error_person_required
+                            PersonInputError.INVALID_NAME -> R.string.error_person_invalid
+                            PersonInputError.NEW_PERSON_NOT_ALLOWED -> R.string.error_new_person_not_allowed
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FieldError(stringResource(messageRes))
+                    }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -185,7 +207,7 @@ fun DebtEntryDialog(
                         )
                     }
                 }
-                if (error == DebtInputError.MISSING_ACCOUNT) {
+                if (fieldError == DebtInputError.MISSING_ACCOUNT) {
                     FieldError(stringResource(R.string.error_account_required))
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -195,11 +217,11 @@ fun DebtEntryDialog(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !busy,
                     singleLine = true,
-                    isError = error == DebtInputError.INVALID_AMOUNT || exceedsRemaining,
+                    isError = fieldError == DebtInputError.INVALID_AMOUNT || exceedsRemaining,
                     label = { Text(stringResource(R.string.field_amount)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
-                if (error == DebtInputError.INVALID_AMOUNT) {
+                if (fieldError == DebtInputError.INVALID_AMOUNT) {
                     FieldError(stringResource(R.string.error_amount_invalid))
                 } else if (exceedsRemaining && remainingText != null) {
                     val messageRes = if (kind == LedgerKind.DEBT_COLLECT) {
@@ -248,10 +270,10 @@ fun DebtEntryDialog(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !busy,
                     singleLine = true,
-                    isError = error == DebtInputError.INVALID_TIME,
+                    isError = fieldError == DebtInputError.INVALID_TIME,
                     label = { Text(stringResource(R.string.field_time)) },
                 )
-                if (error == DebtInputError.INVALID_TIME) {
+                if (fieldError == DebtInputError.INVALID_TIME) {
                     FieldError(stringResource(R.string.error_time_invalid))
                 }
             }
@@ -282,6 +304,14 @@ fun DebtEntryDialog(
             }
         },
     )
+}
+
+private fun DebtInputError.isPersonInputError(): Boolean = when (this) {
+    DebtInputError.MISSING_PERSON,
+    DebtInputError.INVALID_PERSON_NAME,
+    DebtInputError.NEW_PERSON_NOT_ALLOWED,
+    DebtInputError.AMBIGUOUS_PERSON -> true
+    else -> false
 }
 
 @Composable

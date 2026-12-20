@@ -65,6 +65,7 @@ class RoomBackupStore(
                 status = status,
             )
         }
+        val draftsById = drafts.associateBy { it.id }
         val ledgerEntries = ledgerDao.readAll().map { entity ->
             val account = accountById[entity.accountId] ?: throw IllegalStateException()
             val source = TransactionSource.fromStorageKey(account.sourceKey) ?: throw IllegalStateException()
@@ -73,8 +74,12 @@ class RoomBackupStore(
             if (!isValidLedgerShape(kind, direction, entity.personId, entity.transferId, entity.category)) {
                 throw IllegalStateException()
             }
-            val isD3Row = !kind.isEditableByGeneric || entity.transferId != null
-            if (isD3Row && entity.draftId != null) throw IllegalStateException()
+            val isTransferOrFee = kind == LedgerKind.TRANSFER || entity.transferId != null
+            if (isTransferOrFee && entity.draftId != null) throw IllegalStateException()
+            if (entity.draftId != null) {
+                val linkedDraft = draftsById[entity.draftId] ?: throw IllegalStateException()
+                if (linkedDraft.status != DraftStatus.CONFIRMED) throw IllegalStateException()
+            }
             val debtPersonId = entity.personId
             if (kind.isDebt && (debtPersonId == null || debtPersonId !in personIds)) {
                 throw IllegalStateException()

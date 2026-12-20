@@ -8,6 +8,7 @@ class FakeDebtTransferStore : DebtTransferStore {
     val accounts = LinkedHashMap<TransactionSource, Account>()
     val persons = LinkedHashMap<Long, Person>()
     val ledger = LinkedHashMap<Long, LedgerStoredEntry>()
+    val drafts = LinkedHashMap<Long, DraftRecord>()
     var nextPersonId = 1L
     var nextLedgerId = 1L
     var transactionCount = 0
@@ -20,6 +21,9 @@ class FakeDebtTransferStore : DebtTransferStore {
     var failInsertTransferFee = false
     var deleteRowResult: Int? = null
     var deleteRowsResult: Int? = null
+    var markDraftConfirmedResult: Int? = null
+    var markSkippedFromConfirmedResult: Int? = null
+    var markConfirmedFromSkippedResult: Int? = null
     val failExactIds = HashSet<Long>()
     val failAllExactIds = HashSet<Long>()
 
@@ -35,6 +39,10 @@ class FakeDebtTransferStore : DebtTransferStore {
     fun putLedger(entry: LedgerStoredEntry) {
         ledger[entry.id] = entry
         if (entry.id >= nextLedgerId) nextLedgerId = entry.id + 1
+    }
+
+    fun putDraft(draft: DraftRecord) {
+        drafts[draft.id] = draft
     }
 
     fun derivedFor(source: TransactionSource): Long {
@@ -54,6 +62,7 @@ class FakeDebtTransferStore : DebtTransferStore {
         val accountsBackup = LinkedHashMap(accounts)
         val personsBackup = LinkedHashMap(persons)
         val ledgerBackup = LinkedHashMap(ledger)
+        val draftsBackup = LinkedHashMap(drafts)
         val nextPersonBackup = nextPersonId
         val nextLedgerBackup = nextLedgerId
         return try {
@@ -65,10 +74,45 @@ class FakeDebtTransferStore : DebtTransferStore {
             persons.putAll(personsBackup)
             ledger.clear()
             ledger.putAll(ledgerBackup)
+            drafts.clear()
+            drafts.putAll(draftsBackup)
             nextPersonId = nextPersonBackup
             nextLedgerId = nextLedgerBackup
             throw error
         }
+    }
+
+    override suspend fun findDraft(draftId: Long): DraftRecord? = drafts[draftId]
+
+    override suspend fun ledgerExistsForDraft(draftId: Long): Boolean =
+        ledger.values.any { it.draftId == draftId }
+
+    override suspend fun markDraftConfirmed(draftId: Long, direction: Direction, note: String?): Int {
+        markDraftConfirmedResult?.let { return it }
+        val current = drafts[draftId] ?: return 0
+        if (current.status != DraftStatus.DRAFT) return 0
+        drafts[draftId] = current.copy(
+            direction = direction,
+            note = note,
+            status = DraftStatus.CONFIRMED,
+        )
+        return 1
+    }
+
+    override suspend fun markSkippedFromConfirmed(draftId: Long): Int {
+        markSkippedFromConfirmedResult?.let { return it }
+        val current = drafts[draftId] ?: return 0
+        if (current.status != DraftStatus.CONFIRMED) return 0
+        drafts[draftId] = current.copy(status = DraftStatus.SKIPPED)
+        return 1
+    }
+
+    override suspend fun markConfirmedFromSkipped(draftId: Long): Int {
+        markConfirmedFromSkippedResult?.let { return it }
+        val current = drafts[draftId] ?: return 0
+        if (current.status != DraftStatus.SKIPPED) return 0
+        drafts[draftId] = current.copy(status = DraftStatus.CONFIRMED)
+        return 1
     }
 
     override suspend fun findAccount(source: TransactionSource): Account? = accounts[source]
@@ -100,8 +144,12 @@ class FakeDebtTransferStore : DebtTransferStore {
         occurredAtEpochMs: Long,
         note: String?,
         personId: Long,
+        draftId: Long?,
     ): Long {
         if (failInsertDebtPosting) throw IllegalStateException("synthetic debt insert failure")
+        if (draftId != null && ledger.values.any { it.draftId == draftId }) {
+            throw IllegalStateException("synthetic unique draftId conflict")
+        }
         val direction = kind.fixedDirection ?: throw IllegalStateException()
         val id = nextLedgerId++
         ledger[id] = LedgerStoredEntry(
@@ -112,7 +160,7 @@ class FakeDebtTransferStore : DebtTransferStore {
             occurredAtEpochMs = occurredAtEpochMs,
             note = note,
             category = null,
-            draftId = null,
+            draftId = draftId,
             kind = kind,
             personId = personId,
             transferId = null,

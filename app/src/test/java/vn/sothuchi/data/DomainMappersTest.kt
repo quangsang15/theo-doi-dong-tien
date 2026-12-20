@@ -234,7 +234,10 @@ class DomainMappersTest {
         assertNull(debtEntity.copy(kind = "UNKNOWN").toStoredOrNull(TransactionSource.VCB))
         assertNull(debtEntity.copy(direction = "IN").toStoredOrNull(TransactionSource.VCB))
         assertNull(debtEntity.copy(personId = null).toStoredOrNull(TransactionSource.VCB))
-        assertNull(debtEntity.copy(draftId = 5L).toStoredOrNull(TransactionSource.VCB))
+        val linkedDebt = debtEntity.copy(draftId = 5L).toStoredOrNull(TransactionSource.VCB)
+        assertNotNull(linkedDebt)
+        assertEquals(5L, linkedDebt!!.draftId)
+        assertEquals(LedgerKind.DEBT_LENDING, linkedDebt.kind)
         assertNull(debtEntity.copy(transferId = 10L).toStoredOrNull(TransactionSource.VCB))
         assertNull(debtEntity.copy(category = "FOOD").toStoredOrNull(TransactionSource.VCB))
 
@@ -251,5 +254,26 @@ class DomainMappersTest {
         ).toStoredOrNull(TransactionSource.VCB)
         assertNotNull(transfer)
         assertEquals(10L, transfer!!.transferId)
+        assertNull(transfer.draftId)
+        assertNull(
+            debtEntity.copy(
+                kind = "TRANSFER",
+                personId = null,
+                transferId = 10L,
+                category = null,
+                direction = "OUT",
+                draftId = 5L,
+            ).toStoredOrNull(TransactionSource.VCB),
+        )
+        assertNull(
+            debtEntity.copy(
+                kind = "EXPENSE",
+                personId = null,
+                transferId = 10L,
+                category = null,
+                direction = "OUT",
+                draftId = 5L,
+            ).toStoredOrNull(TransactionSource.VCB),
+        )
     }
 }

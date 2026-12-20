@@ -105,15 +105,15 @@ internal fun LedgerRow.toDomain(): LedgerEntry? {
 
 /**
  * Maps a stored ledger entity to the full snapshot model; returns null fail-closed on unknown
- * source/direction/kind, invalid D3 shape or a draft link on a D3 row. Keeps amount as stored
- * (callers validate before mutation).
+ * source/direction/kind, invalid D3 shape or a draft link on a transfer/fee row. Keeps amount as
+ * stored (callers validate before mutation).
  */
 internal fun LedgerEntryEntity.toStoredOrNull(source: TransactionSource): LedgerStoredEntry? {
     val directionParsed = Direction.entries.firstOrNull { it.name == direction } ?: return null
     val kindParsed = LedgerKind.fromStorageKey(kind) ?: return null
     if (!isValidLedgerShape(kindParsed, directionParsed, personId, transferId, category)) return null
-    val isD3Row = !kindParsed.isEditableByGeneric || transferId != null
-    if (isD3Row && draftId != null) return null
+    val isTransferOrFee = kindParsed == LedgerKind.TRANSFER || transferId != null
+    if (isTransferOrFee && draftId != null) return null
     return LedgerStoredEntry(
         id = id,
         source = source,

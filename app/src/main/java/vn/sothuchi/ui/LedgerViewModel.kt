@@ -31,6 +31,7 @@ import vn.sothuchi.domain.BackupError
 import vn.sothuchi.domain.BackupRepository
 import vn.sothuchi.domain.BasicCategory
 import vn.sothuchi.domain.ConfirmResult
+import vn.sothuchi.domain.DebtConfirmResult
 import vn.sothuchi.domain.DebtRejection
 import vn.sothuchi.domain.DebtTransferRepository
 import vn.sothuchi.domain.DeleteDebtResult
@@ -177,6 +178,47 @@ class LedgerViewModel(
                     _message.value = LedgerMessage.ACTION_FAILED
                 }
                 else -> clearUndo()
+            }
+            _pendingDraftIds.update { it - draftId }
+        }
+    }
+
+    fun confirmDraftAsDebt(
+        draftId: Long,
+        kind: LedgerKind,
+        rawNote: String?,
+        existingPersonId: Long?,
+        rawNewPersonName: String?,
+    ) {
+        if (draftId in _pendingDraftIds.value) return
+        _pendingDraftIds.update { it + draftId }
+        _message.value = null
+        viewModelScope.launch {
+            val result = try {
+                debtTransferRepository.confirmDraftAsDebt(
+                    draftId = draftId,
+                    kind = kind,
+                    rawNote = rawNote,
+                    existingPersonId = existingPersonId,
+                    rawNewPersonName = rawNewPersonName,
+                )
+            } catch (_: Exception) {
+                DebtConfirmResult.Failed
+            }
+            when (result) {
+                is DebtConfirmResult.Posted -> {
+                    clearUndo()
+                    _message.value = LedgerMessage.DEBT_SAVED
+                }
+                DebtConfirmResult.AlreadyConfirmed -> clearUndo()
+                is DebtConfirmResult.Rejected -> {
+                    _message.value = when (result.reason) {
+                        DebtRejection.EXCEEDS_RECEIVABLE -> LedgerMessage.DEBT_EXCEEDS_RECEIVABLE
+                        DebtRejection.EXCEEDS_PAYABLE -> LedgerMessage.DEBT_EXCEEDS_PAYABLE
+                        else -> LedgerMessage.ACTION_FAILED
+                    }
+                }
+                DebtConfirmResult.Failed -> _message.value = LedgerMessage.ACTION_FAILED
             }
             _pendingDraftIds.update { it - draftId }
         }

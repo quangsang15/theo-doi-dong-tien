@@ -3,6 +3,8 @@ package vn.sothuchi.data
 import androidx.room.withTransaction
 import vn.sothuchi.domain.Account
 import vn.sothuchi.domain.DebtTransferStore
+import vn.sothuchi.domain.Direction
+import vn.sothuchi.domain.DraftRecord
 import vn.sothuchi.domain.LedgerKind
 import vn.sothuchi.domain.LedgerStoredEntry
 import vn.sothuchi.domain.Person
@@ -17,12 +19,28 @@ import vn.sothuchi.domain.TransactionSource
 class RoomDebtTransferStore(
     private val database: AppDatabase,
     private val accountDao: AccountDao,
+    private val draftDao: DraftDao,
     private val ledgerDao: LedgerDao,
     private val personDao: PersonDao,
 ) : DebtTransferStore {
 
     override suspend fun <T> inTransaction(block: suspend () -> T): T =
         database.withTransaction { block() }
+
+    override suspend fun findDraft(draftId: Long): DraftRecord? =
+        draftDao.findById(draftId)?.toRecord()
+
+    override suspend fun ledgerExistsForDraft(draftId: Long): Boolean =
+        ledgerDao.findByDraftId(draftId) != null
+
+    override suspend fun markDraftConfirmed(draftId: Long, direction: Direction, note: String?): Int =
+        draftDao.markConfirmed(draftId, direction.name, note)
+
+    override suspend fun markSkippedFromConfirmed(draftId: Long): Int =
+        draftDao.markSkippedFromConfirmed(draftId)
+
+    override suspend fun markConfirmedFromSkipped(draftId: Long): Int =
+        draftDao.markConfirmedFromSkipped(draftId)
 
     override suspend fun findAccount(source: TransactionSource): Account? =
         accountDao.findBySourceKey(source.storageKey)?.toDomain()
@@ -66,6 +84,7 @@ class RoomDebtTransferStore(
         occurredAtEpochMs: Long,
         note: String?,
         personId: Long,
+        draftId: Long?,
     ): Long {
         val direction = kind.fixedDirection ?: throw IllegalStateException()
         if (!kind.isDebt || !kind.allows(direction)) throw IllegalStateException()
@@ -77,7 +96,7 @@ class RoomDebtTransferStore(
                 direction = direction.name,
                 occurredAtEpochMs = occurredAtEpochMs,
                 note = note,
-                draftId = null,
+                draftId = draftId,
                 category = null,
                 kind = kind.name,
                 personId = personId,

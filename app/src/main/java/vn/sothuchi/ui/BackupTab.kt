@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import vn.sothuchi.R
@@ -40,6 +41,12 @@ fun BackupTab(
     onRefreshSnapshots: () -> Unit,
 ) {
     var showExportWarning by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val appVersion = remember { readAppVersion(context) }
+    val versionLabel = remember(appVersion) {
+        formatVersionLabel(appVersion.versionName, appVersion.versionCode)
+    }
+    var updateFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         onRefreshSnapshots()
@@ -94,6 +101,37 @@ fun BackupTab(
                     )
                 }
             }
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = stringResource(R.string.update_section_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.update_current_version, versionLabel),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.update_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = { updateFailed = !openReleasesPage(context) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.update_open_button))
+        }
+        if (updateFailed) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.update_no_browser),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
     }
 

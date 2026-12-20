@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
                     importPreview = importPreview,
                     snapshots = snapshots,
                     onConfirm = viewModel::confirmDraft,
+                    onConfirmDebt = viewModel::confirmDraftAsDebt,
                     onSkip = viewModel::skipDraft,
                     onRestoreSkipped = viewModel::restoreSkippedDraft,
                     onDeleteDraft = viewModel::deleteDraft,

@@ -27,7 +27,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,50 +37,46 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import vn.sothuchi.R
+import vn.sothuchi.domain.AccountBalance
+import vn.sothuchi.domain.DebtProjection
 import vn.sothuchi.domain.Direction
 import vn.sothuchi.domain.DraftRecord
+import vn.sothuchi.domain.LedgerKind
 import vn.sothuchi.domain.Money
 import vn.sothuchi.domain.NoteNormalization
+import vn.sothuchi.domain.PersonDebt
+import vn.sothuchi.domain.PersonInputError
+import vn.sothuchi.domain.PersonInputResolution
+import vn.sothuchi.domain.PersonInputResolver
+import vn.sothuchi.domain.TransactionSource
 
-private val DraftCardStateSaver: Saver<DraftCardState, Any> = listSaver(
-    save = { state ->
-        listOf(
-            state.draftId,
-            state.direction.name,
-            state.noteText,
-            state.boundDirection.name,
-            state.boundNote != null,
-            state.boundNote.orEmpty(),
-        )
-    },
-    restore = { saved ->
-        val direction = directionFromName(saved[1] as String)
-        val boundDirection = directionFromName(saved[3] as String)
-        if (direction == null || boundDirection == null) {
-            null
-        } else {
-            DraftCardState(
-                draftId = saved[0] as Long,
-                direction = direction,
-                noteText = saved[2] as String,
-                boundDirection = boundDirection,
-                boundNote = if (saved[4] as Boolean) saved[5] as String else null,
-            )
-        }
-    },
+private val DraftChoiceKinds = listOf(
+    LedgerKind.INCOME,
+    LedgerKind.EXPENSE,
+    LedgerKind.DEBT_LENDING,
+    LedgerKind.DEBT_BORROWING,
+    LedgerKind.DEBT_COLLECT,
+    LedgerKind.DEBT_REPAY,
 )
 
-private fun directionFromName(name: String): Direction? =
-    Direction.entries.firstOrNull { it.name == name }
+private val DraftCardStateSaver: Saver<DraftCardState, Any> = listSaver(
+    save = { state -> state.toSavedList() },
+    restore = { saved -> DraftCardState.fromSavedList(saved) },
+)
 
 @Composable
 fun DraftInboxScreen(
     drafts: List<DraftRecord>,
     skipped: List<DraftRecord>,
+    debts: List<PersonDebt>,
+    balances: List<AccountBalance>,
+    selectedSource: TransactionSource,
+    onOpenAccountPicker: () -> Unit,
     listenerGranted: Boolean,
     pendingDraftIds: Set<Long>,
     busy: Boolean,
     onConfirm: (Long, Direction, String?) -> Unit,
+    onConfirmDebt: (Long, LedgerKind, String?, Long?, String?) -> Unit,
     onSkip: (Long) -> Unit,
     onRestoreSkipped: (Long) -> Unit,
     onDeleteDraft: (Long) -> Unit,
@@ -93,6 +88,13 @@ fun DraftInboxScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
+        InboxBalanceCard(
+            selectedSource = selectedSource,
+            balances = balances,
+            busy = busy,
+            onClick = onOpenAccountPicker,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -134,8 +136,12 @@ fun DraftInboxScreen(
                 items(items = drafts, key = { it.id }) { draft ->
                     DraftCard(
                         draft = draft,
+                        debts = debts,
                         pending = draft.id in pendingDraftIds || busy,
                         onConfirm = { direction, note -> onConfirm(draft.id, direction, note) },
+                        onConfirmDebt = { kind, note, existingPersonId, newPersonName ->
+                            onConfirmDebt(draft.id, kind, note, existingPersonId, newPersonName)
+                        },
                         onSkip = { onSkip(draft.id) },
                         onEdit = { amount, direction, note -> onEditDraft(draft.id, amount, direction, note) },
                         onDelete = { onDeleteDraft(draft.id) },
@@ -207,8 +213,10 @@ private fun SkippedRow(
 @Composable
 private fun DraftCard(
     draft: DraftRecord,
+    debts: List<PersonDebt>,
     pending: Boolean,
     onConfirm: (Direction, String?) -> Unit,
+    onConfirmDebt: (LedgerKind, String?, Long?, String?) -> Unit,
     onSkip: () -> Unit,
     onEdit: (Long, Direction, String?) -> Unit,
     onDelete: () -> Unit,
@@ -217,8 +225,13 @@ private fun DraftCard(
         mutableStateOf(DraftCardState.forDraft(draft))
     }
     val cardState = savedState.syncFrom(draft)
+    val chosenKind = cardState.kind
     val chosenDirection = cardState.direction
     val normalization = cardState.normalizedNote()
+    val personResolution = if (chosenKind.isDebt) cardState.personResolution(debts) else null
+    val debtValues = if (chosenKind.isDebt) cardState.debtValues(debts, draft.amountVnd) else null
+    val canConfirm = !pending && normalization is NoteNormalization.Accepted &&
+        if (chosenKind.isDebt) debtValues != null else true
     val quickPicks = stringArrayResource(R.array.note_quick_picks)
     var showEdit by rememberSaveable(draft.id) { mutableStateOf(false) }
     var showDelete by rememberSaveable(draft.id) { mutableStateOf(false) }
@@ -235,7 +248,7 @@ private fun DraftCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(chosenDirection.labelRes()),
+                    text = stringResource(chosenKind.labelRes()),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (chosenDirection == Direction.IN) {
                         MaterialTheme.colorScheme.primary
@@ -272,13 +285,56 @@ private fun DraftCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Direction.entries.forEach { direction ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DraftChoiceKinds.forEach { kind ->
                     FilterChip(
-                        selected = chosenDirection == direction,
-                        onClick = { savedState = cardState.selectDirection(direction) },
+                        selected = chosenKind == kind,
+                        onClick = { savedState = cardState.selectKind(kind) },
                         enabled = !pending,
-                        label = { Text(stringResource(direction.labelRes())) },
+                        label = { Text(stringResource(kind.labelRes())) },
+                    )
+                }
+            }
+            if (chosenKind.isDebt) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val personError = (personResolution as? PersonInputResolution.Invalid)?.error
+                OutlinedTextField(
+                    value = cardState.personText,
+                    onValueChange = { savedState = cardState.editPersonText(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !pending,
+                    singleLine = true,
+                    isError = personError != null && personError != PersonInputError.MISSING,
+                    label = { Text(stringResource(R.string.field_person)) },
+                )
+                val suggestions = PersonInputResolver.suggestions(chosenKind, cardState.personText, debts)
+                if (suggestions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        suggestions.forEach { person ->
+                            SuggestionChip(
+                                onClick = { savedState = cardState.editPersonText(person.name) },
+                                enabled = !pending,
+                                label = { Text(person.name) },
+                            )
+                        }
+                    }
+                }
+                if (personResolution != null) {
+                    DraftPersonFeedback(
+                        kind = chosenKind,
+                        resolution = personResolution,
+                        amountVnd = draft.amountVnd,
                     )
                 }
             }
@@ -328,11 +384,22 @@ private fun DraftCard(
             ) {
                 Button(
                     onClick = {
-                        cardState.confirmValues()?.let { values ->
-                            onConfirm(values.direction, values.note)
+                        if (chosenKind.isDebt) {
+                            cardState.debtValues(debts, draft.amountVnd)?.let { values ->
+                                onConfirmDebt(
+                                    values.kind,
+                                    values.note,
+                                    values.existingPersonId,
+                                    values.newPersonName,
+                                )
+                            }
+                        } else {
+                            cardState.confirmValues()?.let { values ->
+                                onConfirm(values.direction, values.note)
+                            }
                         }
                     },
-                    enabled = !pending && normalization is NoteNormalization.Accepted,
+                    enabled = canConfirm,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.action_confirm))
@@ -408,5 +475,82 @@ private fun DraftCard(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun DraftPersonFeedback(
+    kind: LedgerKind,
+    resolution: PersonInputResolution,
+    amountVnd: Long,
+) {
+    when (resolution) {
+        is PersonInputResolution.Existing -> {
+            val person = resolution.person
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    R.string.debt_person_remaining,
+                    person.name,
+                    Money.formatVnd(person.receivableVnd),
+                    Money.formatVnd(person.payableVnd),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (DebtProjection.exceeds(kind, person, amountVnd)) {
+                val exceedsMessageRes = if (kind == LedgerKind.DEBT_COLLECT) {
+                    R.string.error_debt_exceeds_receivable
+                } else {
+                    R.string.error_debt_exceeds_payable
+                }
+                val remaining = if (kind == LedgerKind.DEBT_COLLECT) {
+                    person.receivableVnd
+                } else {
+                    person.payableVnd
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(exceedsMessageRes, Money.formatVnd(remaining)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                DebtProjection.remainingAfter(kind, person, amountVnd)?.let { remainingAfter ->
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.debt_remaining_after, Money.formatVnd(remainingAfter)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        is PersonInputResolution.New -> {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.person_new_hint_confirm),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is PersonInputResolution.Invalid -> {
+            val messageRes = when (resolution.error) {
+                PersonInputError.MISSING -> R.string.error_person_required
+                PersonInputError.INVALID_NAME -> R.string.error_person_invalid
+                PersonInputError.NEW_PERSON_NOT_ALLOWED -> R.string.error_new_person_not_allowed
+            }
+            val errorColor = if (resolution.error == PersonInputError.MISSING) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.error
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(messageRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = errorColor,
+            )
+        }
     }
 }

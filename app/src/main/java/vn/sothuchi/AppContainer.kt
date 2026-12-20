@@ -38,7 +38,7 @@ class AppContainer(context: Context) {
     val ledgerStore: LedgerStore = RoomLedgerStore(database, draftDao, accountDao, ledgerDao)
     val ledgerRepository: LedgerRepository = LedgerRepository(ledgerStore)
     val debtTransferStore: DebtTransferStore =
-        RoomDebtTransferStore(database, accountDao, ledgerDao, personDao)
+        RoomDebtTransferStore(database, accountDao, draftDao, ledgerDao, personDao)
     val debtTransferRepository: DebtTransferRepository = DebtTransferRepository(debtTransferStore)
     val ledgerReadRepository: LedgerReadRepository =
         LedgerReadRepository(accountDao, ledgerDao, draftDao, personDao)

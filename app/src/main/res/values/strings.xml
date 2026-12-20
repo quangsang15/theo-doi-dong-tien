@@ -13,6 +13,11 @@
     <string name="balance_with_unit">Số dư: %1$s đ</string>
     <string name="listener_enabled">Quyền thông báo: Đã bật</string>
     <string name="listener_disabled">Quyền thông báo: Chưa bật</string>
+    <string name="inbox_current_balance">Số dư hiện tại</string>
+    <string name="inbox_switch_account">Đổi tài khoản</string>
+    <string name="account_picker_title">Chọn tài khoản</string>
+    <string name="action_close">Đóng</string>
+    <string name="balance_value_unavailable">—</string>
 
     <string name="tab_inbox">Hộp thư</string>
     <string name="tab_balance">Số dư</string>
@@ -147,6 +152,9 @@
     <string name="error_person_invalid">Tên người không hợp lệ (không rỗng, tối đa 80 ký tự)</string>
     <string name="error_person_ambiguous">Chỉ chọn người có sẵn hoặc nhập tên người mới</string>
     <string name="error_new_person_not_allowed">Thu hồi/Trả nợ chỉ chọn người có sẵn</string>
+    <string name="debt_remaining_after">Còn lại sau giao dịch: %1$s đ</string>
+    <string name="person_new_hint_confirm">Người mới sẽ được tạo khi xác nhận</string>
+    <string name="person_new_hint_save">Người mới sẽ được tạo khi lưu</string>
     <string name="error_debt_exceeds_receivable">Số tiền vượt số còn phải thu (còn %1$s đ)</string>
     <string name="error_debt_exceeds_payable">Số tiền vượt số còn phải trả (còn %1$s đ)</string>
     <string name="error_same_account">Tài khoản nguồn và đích phải khác nhau</string>
@@ -160,6 +168,12 @@
     <string name="delete_debt_dialog_message">Xóa giao dịch nợ %1$s? Số dư và số còn lại sẽ thay đổi.</string>
     <string name="delete_transfer_dialog_title">Xóa chuyển nội bộ?</string>
     <string name="delete_transfer_dialog_message">Xóa chuyển nội bộ %1$s? Cả hai chân chuyển và phí (nếu có) sẽ bị xóa.</string>
+
+    <string name="update_section_title">Cập nhật ứng dụng</string>
+    <string name="update_current_version">Phiên bản hiện tại: %1$s</string>
+    <string name="update_note">Ứng dụng không dùng Internet nên không tự kiểm tra bản mới. Mở trang GitHub Releases bằng trình duyệt để xem/cập nhật bản mới.</string>
+    <string name="update_open_button">Mở trang cập nhật</string>
+    <string name="update_no_browser">Không mở được trình duyệt để xem bản cập nhật</string>
 
     <string-array name="note_quick_picks">
         <item>Ăn uống</item>

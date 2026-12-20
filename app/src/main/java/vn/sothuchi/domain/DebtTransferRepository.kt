@@ -16,6 +16,7 @@ enum class DebtRejection {
     NOT_FOUND,
     INVALID_STATE,
     DEPENDENT_POSTINGS,
+    SKIPPED,
 }
 
 enum class TransferRejection {
@@ -75,7 +76,8 @@ class DebtTransferRepository(private val store: DebtTransferStore) {
         existingPersonId: Long?,
         rawNewPersonName: String?,
     ): AddDebtResult {
-        if (kind == null || !kind.isDebt) return AddDebtResult.Rejected(DebtRejection.INVALID_KIND)
+        val validatedKind = kind?.takeIf { it.isDebt }
+            ?: return AddDebtResult.Rejected(DebtRejection.INVALID_KIND)
         if (source == null) return AddDebtResult.Rejected(DebtRejection.MISSING_ACCOUNT)
         if (amountVnd <= 0L) return AddDebtResult.Rejected(DebtRejection.INVALID_AMOUNT)
         if (occurredAtEpochMs < 0L) return AddDebtResult.Rejected(DebtRejection.INVALID_TIME)
@@ -83,86 +85,204 @@ class DebtTransferRepository(private val store: DebtTransferStore) {
             is NoteNormalization.Rejected -> return AddDebtResult.Rejected(DebtRejection.INVALID_NOTE)
             is NoteNormalization.Accepted -> normalized.note
         }
-        if (existingPersonId != null && existingPersonId <= 0L) {
-            return AddDebtResult.Rejected(DebtRejection.PERSON_NOT_FOUND)
-        }
-        val newNameProvided = rawNewPersonName != null && rawNewPersonName.isNotBlank()
-        if (existingPersonId != null && newNameProvided) {
-            return AddDebtResult.Rejected(DebtRejection.AMBIGUOUS_PERSON)
-        }
-        if (existingPersonId == null && !newNameProvided) {
-            return AddDebtResult.Rejected(DebtRejection.MISSING_PERSON)
-        }
-        var normalizedNewName: String? = null
-        if (newNameProvided) {
-            if (kind != LedgerKind.DEBT_LENDING && kind != LedgerKind.DEBT_BORROWING) {
-                return AddDebtResult.Rejected(DebtRejection.NEW_PERSON_NOT_ALLOWED)
-            }
-            when (val nameResult = PersonNameNormalizer.normalize(rawNewPersonName)) {
-                is PersonNameNormalization.Rejected ->
-                    return AddDebtResult.Rejected(DebtRejection.INVALID_PERSON_NAME)
-                is PersonNameNormalization.Accepted -> normalizedNewName = nameResult.name
-            }
+        val personParams = when (val result = validatePersonParams(validatedKind, existingPersonId, rawNewPersonName)) {
+            is PersonParamsResult.Rejected -> return AddDebtResult.Rejected(result.reason)
+            is PersonParamsResult.Valid -> result
         }
         return try {
             store.inTransaction {
                 store.findAccount(source)
                     ?: return@inTransaction AddDebtResult.Rejected(DebtRejection.MISSING_ACCOUNT)
-                val resolvedPersonId: Long
-                val createdPerson: Boolean
-                if (existingPersonId != null) {
-                    val person = store.findPersonById(existingPersonId)
-                        ?: return@inTransaction AddDebtResult.Rejected(DebtRejection.PERSON_NOT_FOUND)
-                    resolvedPersonId = person.id
-                    createdPerson = false
-                } else {
-                    val normalizedName = normalizedNewName ?: throw IllegalStateException()
-                    val existing = store.findPersonByName(normalizedName)
-                    if (existing != null) {
-                        resolvedPersonId = existing.id
-                        createdPerson = false
-                    } else {
-                        val newId = store.insertPerson(normalizedName)
-                        if (newId <= 0L) throw IllegalStateException()
-                        resolvedPersonId = newId
-                        createdPerson = true
-                    }
+                val resolved = when (val result = resolvePersonAndGuard(validatedKind, personParams, amountVnd)) {
+                    is PersonResolveResult.Rejected -> return@inTransaction AddDebtResult.Rejected(result.reason)
+                    is PersonResolveResult.Resolved -> result
                 }
-                if (kind == LedgerKind.DEBT_COLLECT || kind == LedgerKind.DEBT_REPAY) {
-                    val entries = store.listLedgerEntriesForPerson(resolvedPersonId).map { it.toDomain() }
-                    if (kind == LedgerKind.DEBT_COLLECT) {
-                        val receivable = DebtCalculator.receivable(resolvedPersonId, entries)
-                        if (amountVnd > receivable) {
-                            return@inTransaction AddDebtResult.Rejected(DebtRejection.EXCEEDS_RECEIVABLE)
-                        }
-                    } else {
-                        val payable = DebtCalculator.payable(resolvedPersonId, entries)
-                        if (amountVnd > payable) {
-                            return@inTransaction AddDebtResult.Rejected(DebtRejection.EXCEEDS_PAYABLE)
-                        }
-                    }
-                }
-                val direction = kind.fixedDirection ?: throw IllegalStateException()
-                if (!kind.allows(direction)) throw IllegalStateException()
+                val direction = validatedKind.fixedDirection ?: throw IllegalStateException()
+                if (!validatedKind.allows(direction)) throw IllegalStateException()
                 val ledgerId = store.insertDebtPosting(
-                    kind = kind,
+                    kind = validatedKind,
                     source = source,
                     amountVnd = amountVnd,
                     occurredAtEpochMs = occurredAtEpochMs,
                     note = note,
-                    personId = resolvedPersonId,
+                    personId = resolved.personId,
                 )
                 if (ledgerId <= 0L) throw IllegalStateException()
                 AddDebtResult.Added(
                     ledgerId = ledgerId,
-                    personId = resolvedPersonId,
-                    createdPerson = createdPerson,
+                    personId = resolved.personId,
+                    createdPerson = resolved.createdPerson,
                 )
             }
         } catch (_: Exception) {
             AddDebtResult.Failed
         }
     }
+
+    suspend fun confirmDraftAsDebt(
+        draftId: Long,
+        kind: LedgerKind?,
+        rawNote: String?,
+        existingPersonId: Long?,
+        rawNewPersonName: String?,
+    ): DebtConfirmResult {
+        if (kind == null || !kind.isDebt) {
+            return DebtConfirmResult.Rejected(DebtRejection.INVALID_KIND)
+        }
+        val personParams = when (val result = validatePersonParams(kind, existingPersonId, rawNewPersonName)) {
+            is PersonParamsResult.Rejected -> return DebtConfirmResult.Rejected(result.reason)
+            is PersonParamsResult.Valid -> result
+        }
+        return try {
+            store.inTransaction {
+                val draft = store.findDraft(draftId)
+                    ?: return@inTransaction DebtConfirmResult.Rejected(DebtRejection.NOT_FOUND)
+                when (draft.status) {
+                    DraftStatus.CONFIRMED -> return@inTransaction DebtConfirmResult.AlreadyConfirmed
+                    DraftStatus.SKIPPED -> return@inTransaction DebtConfirmResult.Rejected(DebtRejection.SKIPPED)
+                    DraftStatus.DRAFT -> confirmDraftAsDebtInTransaction(kind, draft, rawNote, personParams)
+                }
+            }
+        } catch (_: Exception) {
+            if (ledgerExistsForDraftSafely(draftId)) {
+                DebtConfirmResult.AlreadyConfirmed
+            } else {
+                DebtConfirmResult.Failed
+            }
+        }
+    }
+
+    private suspend fun confirmDraftAsDebtInTransaction(
+        kind: LedgerKind,
+        draft: DraftRecord,
+        rawNote: String?,
+        personParams: PersonParamsResult.Valid,
+    ): DebtConfirmResult {
+        if (draft.amountVnd <= 0L) {
+            return DebtConfirmResult.Rejected(DebtRejection.INVALID_AMOUNT)
+        }
+        val note = when (val normalized = NoteNormalizer.normalize(rawNote)) {
+            is NoteNormalization.Rejected -> return DebtConfirmResult.Rejected(DebtRejection.INVALID_NOTE)
+            is NoteNormalization.Accepted -> normalized.note
+        }
+        store.findAccount(draft.source)
+            ?: return DebtConfirmResult.Rejected(DebtRejection.MISSING_ACCOUNT)
+        val resolved = when (val result = resolvePersonAndGuard(kind, personParams, draft.amountVnd)) {
+            is PersonResolveResult.Rejected -> return DebtConfirmResult.Rejected(result.reason)
+            is PersonResolveResult.Resolved -> result
+        }
+        val direction = kind.fixedDirection ?: throw IllegalStateException()
+        if (!kind.allows(direction)) throw IllegalStateException()
+        val ledgerId = store.insertDebtPosting(
+            kind = kind,
+            source = draft.source,
+            amountVnd = draft.amountVnd,
+            occurredAtEpochMs = draft.occurredAtEpochMs,
+            note = note,
+            personId = resolved.personId,
+            draftId = draft.id,
+        )
+        if (ledgerId <= 0L) throw IllegalStateException()
+        val updatedRows = store.markDraftConfirmed(draft.id, direction, note)
+        if (updatedRows != 1) throw IllegalStateException()
+        return DebtConfirmResult.Posted(ledgerId)
+    }
+
+    private sealed interface PersonParamsResult {
+        data class Valid(
+            val existingPersonId: Long?,
+            val normalizedNewName: String?,
+        ) : PersonParamsResult
+
+        data class Rejected(val reason: DebtRejection) : PersonParamsResult
+    }
+
+    private sealed interface PersonResolveResult {
+        data class Resolved(
+            val personId: Long,
+            val createdPerson: Boolean,
+        ) : PersonResolveResult
+
+        data class Rejected(val reason: DebtRejection) : PersonResolveResult
+    }
+
+    private fun validatePersonParams(
+        kind: LedgerKind,
+        existingPersonId: Long?,
+        rawNewPersonName: String?,
+    ): PersonParamsResult {
+        if (existingPersonId != null && existingPersonId <= 0L) {
+            return PersonParamsResult.Rejected(DebtRejection.PERSON_NOT_FOUND)
+        }
+        val newNameProvided = rawNewPersonName != null && rawNewPersonName.isNotBlank()
+        if (existingPersonId != null && newNameProvided) {
+            return PersonParamsResult.Rejected(DebtRejection.AMBIGUOUS_PERSON)
+        }
+        if (existingPersonId == null && !newNameProvided) {
+            return PersonParamsResult.Rejected(DebtRejection.MISSING_PERSON)
+        }
+        var normalizedNewName: String? = null
+        if (newNameProvided) {
+            if (!kind.allowsNewPerson()) {
+                return PersonParamsResult.Rejected(DebtRejection.NEW_PERSON_NOT_ALLOWED)
+            }
+            when (val nameResult = PersonNameNormalizer.normalize(rawNewPersonName)) {
+                is PersonNameNormalization.Rejected ->
+                    return PersonParamsResult.Rejected(DebtRejection.INVALID_PERSON_NAME)
+                is PersonNameNormalization.Accepted -> normalizedNewName = nameResult.name
+            }
+        }
+        return PersonParamsResult.Valid(existingPersonId, normalizedNewName)
+    }
+
+    private suspend fun resolvePersonAndGuard(
+        kind: LedgerKind,
+        params: PersonParamsResult.Valid,
+        amountVnd: Long,
+    ): PersonResolveResult {
+        val resolvedPersonId: Long
+        val createdPerson: Boolean
+        if (params.existingPersonId != null) {
+            val person = store.findPersonById(params.existingPersonId)
+                ?: return PersonResolveResult.Rejected(DebtRejection.PERSON_NOT_FOUND)
+            resolvedPersonId = person.id
+            createdPerson = false
+        } else {
+            val normalizedName = params.normalizedNewName ?: throw IllegalStateException()
+            val existing = store.findPersonByName(normalizedName)
+            if (existing != null) {
+                resolvedPersonId = existing.id
+                createdPerson = false
+            } else {
+                val newId = store.insertPerson(normalizedName)
+                if (newId <= 0L) throw IllegalStateException()
+                resolvedPersonId = newId
+                createdPerson = true
+            }
+        }
+        if (kind == LedgerKind.DEBT_COLLECT || kind == LedgerKind.DEBT_REPAY) {
+            val entries = store.listLedgerEntriesForPerson(resolvedPersonId).map { it.toDomain() }
+            if (kind == LedgerKind.DEBT_COLLECT) {
+                val receivable = DebtCalculator.receivable(resolvedPersonId, entries)
+                if (amountVnd > receivable) {
+                    return PersonResolveResult.Rejected(DebtRejection.EXCEEDS_RECEIVABLE)
+                }
+            } else {
+                val payable = DebtCalculator.payable(resolvedPersonId, entries)
+                if (amountVnd > payable) {
+                    return PersonResolveResult.Rejected(DebtRejection.EXCEEDS_PAYABLE)
+                }
+            }
+        }
+        return PersonResolveResult.Resolved(resolvedPersonId, createdPerson)
+    }
+
+    private suspend fun ledgerExistsForDraftSafely(draftId: Long): Boolean =
+        try {
+            store.ledgerExistsForDraft(draftId)
+        } catch (_: Exception) {
+            false
+        }
 
     suspend fun deleteDebtPosting(id: Long): DeleteDebtResult {
         return try {
@@ -173,6 +293,13 @@ class DebtTransferRepository(private val store: DebtTransferStore) {
                     return@inTransaction DeleteDebtResult.Rejected(DebtRejection.INVALID_STATE)
                 }
                 val personId = row.personId ?: return@inTransaction DeleteDebtResult.Rejected(DebtRejection.INVALID_STATE)
+                val linkedDraftId = row.draftId
+                if (linkedDraftId != null) {
+                    val draft = store.findDraft(linkedDraftId)
+                    if (draft == null || draft.status != DraftStatus.CONFIRMED) {
+                        return@inTransaction DeleteDebtResult.Rejected(DebtRejection.INVALID_STATE)
+                    }
+                }
                 val remaining = store.listLedgerEntriesForPerson(personId)
                     .filter { it.id != row.id }
                     .map { it.toDomain() }
@@ -180,6 +307,10 @@ class DebtTransferRepository(private val store: DebtTransferStore) {
                 val payable = DebtCalculator.payable(personId, remaining)
                 if (receivable < 0L || payable < 0L) {
                     return@inTransaction DeleteDebtResult.Rejected(DebtRejection.DEPENDENT_POSTINGS)
+                }
+                if (linkedDraftId != null) {
+                    val draftRows = store.markSkippedFromConfirmed(linkedDraftId)
+                    if (draftRows != 1) throw IllegalStateException()
                 }
                 val affected = store.deleteLedgerRow(row.id)
                 if (affected != 1) throw IllegalStateException()
@@ -201,6 +332,11 @@ class DebtTransferRepository(private val store: DebtTransferStore) {
                 val receivable = DebtCalculator.receivable(personId, entries)
                 val payable = DebtCalculator.payable(personId, entries)
                 if (receivable < 0L || payable < 0L) throw IllegalStateException()
+                val linkedDraftId = previous.draftId
+                if (linkedDraftId != null) {
+                    val draftRows = store.markConfirmedFromSkipped(linkedDraftId)
+                    if (draftRows != 1) throw IllegalStateException()
+                }
                 UndoResult.Restored
             }
         } catch (_: Exception) {
@@ -329,7 +465,7 @@ class DebtTransferRepository(private val store: DebtTransferStore) {
         if (!row.kind.allows(row.direction)) return false
         if (row.personId == null || row.transferId != null) return false
         if (row.amountVnd <= 0L || row.occurredAtEpochMs < 0L) return false
-        if (row.category != null || row.draftId != null) return false
+        if (row.category != null) return false
         return true
     }
 

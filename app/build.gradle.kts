@@ -13,8 +13,8 @@ android {
         applicationId = "vn.sothuchi"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "d3-4"
+        versionCode = 5
+        versionName = "d4-5"
     }
 
     compileOptions {

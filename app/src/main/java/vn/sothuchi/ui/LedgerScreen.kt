@@ -61,6 +61,7 @@ fun LedgerScreen(
     importPreview: ImportPreviewState?,
     snapshots: List<SnapshotInfo>,
     onConfirm: (Long, Direction, String?) -> Unit,
+    onConfirmDebt: (Long, LedgerKind, String?, Long?, String?) -> Unit,
     onSkip: (Long) -> Unit,
     onRestoreSkipped: (Long) -> Unit,
     onDeleteDraft: (Long) -> Unit,
@@ -84,6 +85,9 @@ fun LedgerScreen(
     var showManualEntry by rememberSaveable { mutableStateOf(false) }
     var showTransferDialog by rememberSaveable { mutableStateOf(false) }
     var debtDialogKindName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSourceKey by rememberSaveable { mutableStateOf(TransactionSource.VCB.storageKey) }
+    var showAccountPicker by rememberSaveable { mutableStateOf(false) }
+    val selectedSource = TransactionSource.fromStorageKey(selectedSourceKey) ?: TransactionSource.VCB
     val personNames = persons.associate { it.id to it.name }
 
     Scaffold(
@@ -149,10 +153,15 @@ fun LedgerScreen(
                     MainTab.INBOX -> DraftInboxScreen(
                         drafts = inbox,
                         skipped = skipped,
+                        debts = debtSummaries,
+                        balances = balances,
+                        selectedSource = selectedSource,
+                        onOpenAccountPicker = { showAccountPicker = true },
                         listenerGranted = listenerGranted,
                         pendingDraftIds = pendingDraftIds,
                         busy = busy,
                         onConfirm = onConfirm,
+                        onConfirmDebt = onConfirmDebt,
                         onSkip = onSkip,
                         onRestoreSkipped = onRestoreSkipped,
                         onDeleteDraft = onDeleteDraft,
@@ -191,6 +200,18 @@ fun LedgerScreen(
                 }
             }
         }
+    }
+
+    if (showAccountPicker) {
+        AccountPickerDialog(
+            selectedSource = selectedSource,
+            balances = balances,
+            onSelect = { source ->
+                selectedSourceKey = source.storageKey
+                showAccountPicker = false
+            },
+            onDismiss = { showAccountPicker = false },
+        )
     }
 
     if (showManualEntry) {

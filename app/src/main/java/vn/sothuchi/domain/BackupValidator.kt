@@ -8,7 +8,8 @@ internal class BackupValidationFailure(val error: BackupError) : Exception()
  * Version 1 is validated against its exact legacy key sets and upgraded in memory (
  * `persons = []`, `kind` derived from direction, `personId`/`transferId = null`). Version 2
  * adds strict person rows and D3 posting shape rules (debt/person, transfer group anchor/leg/fee,
- * debt remaining >= 0 overflow-safe, no draft links on D3 rows). Unknown/missing/duplicate fields,
+ * debt remaining >= 0 overflow-safe, no draft links on transfer/fee rows; draft-linked debt rows
+ * require a CONFIRMED draft via cross-reference validation). Unknown/missing/duplicate fields,
  * ids or links reject the whole document with a safe error enum.
  */
 internal object BackupValidator {
@@ -291,7 +292,7 @@ internal object BackupValidator {
             LedgerKind.DEBT_REPAY -> {
                 if (personId == null || personId !in personIds) invalid()
                 if (transferId != null) invalid()
-                if (base.category != null || base.draftId != null) invalid()
+                if (base.category != null) invalid()
             }
         }
     }

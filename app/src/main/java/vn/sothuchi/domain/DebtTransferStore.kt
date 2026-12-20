@@ -9,6 +9,16 @@ package vn.sothuchi.domain
 interface DebtTransferStore {
     suspend fun <T> inTransaction(block: suspend () -> T): T
 
+    suspend fun findDraft(draftId: Long): DraftRecord?
+
+    suspend fun ledgerExistsForDraft(draftId: Long): Boolean
+
+    suspend fun markDraftConfirmed(draftId: Long, direction: Direction, note: String?): Int
+
+    suspend fun markSkippedFromConfirmed(draftId: Long): Int
+
+    suspend fun markConfirmedFromSkipped(draftId: Long): Int
+
     suspend fun findAccount(source: TransactionSource): Account?
 
     suspend fun findPersonById(id: Long): Person?
@@ -36,6 +46,7 @@ interface DebtTransferStore {
         occurredAtEpochMs: Long,
         note: String?,
         personId: Long,
+        draftId: Long? = null,
     ): Long
 
     /** Inserts the transfer OUT anchor (kind TRANSFER, direction OUT, transferId null). */
